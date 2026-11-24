@@ -106,6 +106,8 @@ static int wait_for_start(void)
 static void stop_children(void)
 {
   int extra_users = 0;
+  pid_t dynamic_pids[MAX_DYNAMIC_USERS];
+  int dynamic_pid_count = 0;
   if (shared && shared != (void *)-1)
   {
     lock_shared(sem_id);
@@ -113,18 +115,27 @@ static void stop_children(void)
     shared->cassa_blocked = 0;
     extra_users = shared->dynamic_users_added;
     shared->dynamic_users_added = 0;
+    for (int i = 0; i < MAX_DYNAMIC_USERS; i++)
+    {
+      if (shared->dynamic_user_pids[i] > 0)
+        dynamic_pids[dynamic_pid_count++] = shared->dynamic_user_pids[i];
+      shared->dynamic_user_pids[i] = 0;
+    }
     unlock_shared(sem_id);
   }
   for (int i = 0; i < child_count + extra_users; i++)
   {
     sem_v(sem_id, SEM_GATE);
     sem_v(sem_id, SEM_TABLES);
+    sem_v(sem_id, SEM_CASHIER_QUEUE);
     for (int station = 0; station < 4; station++)
       sem_v(sem_id, SEM_STATION_PRIMI + station);
   }
   for (int i = 0; i < child_count; i++)
     if (children[i] > 0)
       kill(children[i], SIGTERM);
+  for (int i = 0; i < dynamic_pid_count; i++)
+    kill(dynamic_pids[i], SIGTERM);
   for (int i = 0; i < child_count; i++)
   {
     if (children[i] <= 0)
@@ -337,12 +348,12 @@ static int load_menu(Config *c)
              : -1;
 }
 
-static void launch(const char *exe, const char *arg)
+static void launch(const char *exe, const char *arg, const char *extra_arg)
 {
   pid_t p = fork();
   if (p == 0)
   {
-    char *args[] = {(char *)exe, (char *)arg, NULL};
+    char *args[] = {(char *)exe, (char *)arg, (char *)extra_arg, NULL};
     extern char **environ;
     execve(exe, args, environ);
     perror("execve");
@@ -578,7 +589,8 @@ int main(int argc, char **argv)
                                          (unsigned short)cfg.seats[0],
                                          (unsigned short)cfg.seats[1],
                                          (unsigned short)cfg.seats[2],
-                                         (unsigned short)cfg.seats[3]};
+                                         (unsigned short)cfg.seats[3],
+                                         0};
   union semun arg = {.array = values};
   if (semctl(sem_id, 0, SETALL, arg) < 0)
   {
@@ -630,12 +642,21 @@ int main(int argc, char **argv)
         char a[8];
         snprintf(a, sizeof a, "%d", s + 1);
         launch(s == 3 ? "./bin/operatore_cassa" : "./bin/operatore",
-               s == 3 ? NULL : a);
+               s == 3 ? NULL : a, NULL);
         started++;
       }
-    for (int u = 0; u < cfg.users; u++)
-      launch("./bin/utente", "0");
-    started += cfg.users;
+    int users_left = cfg.users;
+    while (users_left > 0)
+    {
+      int group_size = 1 + (int)(rand_r(&seed) % cfg.max_users_per_group);
+      if (group_size > users_left)
+        group_size = users_left;
+      char group_arg[16];
+      snprintf(group_arg, sizeof group_arg, "%d", group_size);
+      launch("./bin/utente", "0", group_arg);
+      users_left -= group_size;
+      started++;
+    }
     int ready = 1;
     for (int n = 0; n < started; n++)
     {
@@ -671,7 +692,7 @@ int main(int argc, char **argv)
       completed_days++;
       break;
     }
-    printf("Day %d/%d opened (%d workers, %d users).\n", day, cfg.sim_duration,
+    printf("Day %d/%d opened (%d workers, %d users in groups).\n", day, cfg.sim_duration,
            cfg.workers, cfg.users);
     int overload = 0;
     int next_refill = next_refill_interval(cfg.refill_minutes, &seed);

@@ -48,20 +48,27 @@ int main(void) {
     while (simulation_is_active(sid, sh)) {
       lock_shared(sid);
       int blocked = sh->cassa_blocked;
-      long long min_ns = sh->cfg.minute_ns;
       unlock_shared(sid);
       if (!blocked)
         break;
-      struct timespec block_ts = {(time_t)(min_ns / 1000000000),
-                                  (long)(min_ns % 1000000000)};
+      struct timespec block_ts = {.tv_sec = 0, .tv_nsec = 10000000};
       nanosleep(&block_ts, NULL);
     }
     if (!simulation_is_active(sid, sh))
       break;
 
+    sem_p(sid, SEM_CASHIER_QUEUE);
+    if (!simulation_is_active(sid, sh))
+      break;
+
     Message req;
-    if (msgrcv(mid, &req, sizeof req - sizeof(long), CASSA, 0) < 0) {
-      if (errno == EINTR)
+    ssize_t received = msgrcv(mid, &req, sizeof req - sizeof(long),
+                              CASSA_TICKET, IPC_NOWAIT);
+    if (received < 0 && errno == ENOMSG)
+      received = msgrcv(mid, &req, sizeof req - sizeof(long), CASSA,
+                        IPC_NOWAIT);
+    if (received < 0) {
+      if (errno == ENOMSG || errno == EINTR)
         continue;
       break;
     }

@@ -6,7 +6,7 @@ int main(int argc, char **argv) {
     return 1;
   }
   int n_new = atoi(argv[1]);
-  if (n_new <= 0) return 1;
+  if (n_new <= 0 || n_new > MAX_DYNAMIC_USERS) return 1;
 
   int sid = semget(ftok(FTOK_PATH, FTOK_SEM), NUM_SEMAFORI, 0666);
   int hid = shmget(ftok(FTOK_PATH, FTOK_SHM), sizeof(Shared), 0666);
@@ -21,6 +21,16 @@ int main(int argc, char **argv) {
     shmdt(sh);
     return 0;
   }
+  int free_slots = 0;
+  for (int i = 0; i < MAX_DYNAMIC_USERS; i++)
+    if (sh->dynamic_user_pids[i] == 0)
+      free_slots++;
+  if (free_slots < n_new) {
+    unlock_shared(sid);
+    shmdt(sh);
+    fprintf(stderr, "Not enough slots to track dynamic users.\n");
+    return 1;
+  }
   sh->dynamic_users_added += n_new;
   unlock_shared(sid);
 
@@ -29,11 +39,31 @@ int main(int argc, char **argv) {
     pid_t p = fork();
     if (p == 0) {
       // Passa "1" come argomento per indicare all'utente che è dinamico (salta SEM_GATE)
-      char *args[] = {"./bin/utente", "1", NULL};
+      char *args[] = {"./bin/utente", "1", "1", NULL};
       extern char **environ;
       execve("./bin/utente", args, environ);
       perror("execve utente");
       _exit(127);
+    }
+    if (p < 0) {
+      perror("fork");
+      break;
+    }
+    lock_shared(sid);
+    if (sh->active) {
+      for (int slot = 0; slot < MAX_DYNAMIC_USERS; slot++)
+        if (sh->dynamic_user_pids[slot] == 0) {
+          sh->dynamic_user_pids[slot] = p;
+          p = 0;
+          break;
+        }
+    }
+    int active = sh->active;
+    unlock_shared(sid);
+    if (p > 0) {
+      kill(p, SIGTERM);
+      if (!active)
+        break;
     }
   }
 

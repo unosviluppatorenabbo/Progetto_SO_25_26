@@ -20,6 +20,7 @@
 #define FTOK_SEM 'E'
 #define FTOK_MSG 'Q'
 #define MAX_DISHES 8
+#define MAX_DYNAMIC_USERS 512
 #define MENU_FILE "menu.txt"
 enum {
   SEM_START,
@@ -30,9 +31,10 @@ enum {
   SEM_STATION_SECONDI,
   SEM_STATION_COFFEE,
   SEM_STATION_CASSA,
+  SEM_CASHIER_QUEUE,
   NUM_SEMAFORI
 };
-enum { PRIMI = 1, SECONDI, COFFEE, CASSA };
+enum { PRIMI = 1, SECONDI, COFFEE, CASSA, CASSA_TICKET };
 typedef struct {
   int sim_duration, users, workers, seats[4], tables;
   int max_portions[2], refill[2], service_ms[4], refill_minutes;
@@ -56,6 +58,7 @@ typedef struct {
   // Nuovi campi 30 punti
   int cassa_blocked;       // 1 = blocco pagamenti attivo, 0 = normale
   int dynamic_users_added; // Contatore nuovi utenti aggiunti a runtime
+  pid_t dynamic_user_pids[MAX_DYNAMIC_USERS];
 } Shared;
 typedef struct {
   long type;

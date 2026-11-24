@@ -9,6 +9,21 @@ static void record_unserved(int sid, Shared *sh, int count) {
   unlock_shared(sid);
 }
 
+static void finish_user(int sid, Shared *sh, int is_dynamic) {
+  if (is_dynamic) {
+    pid_t self = getpid();
+    lock_shared(sid);
+    for (int i = 0; i < MAX_DYNAMIC_USERS; i++) {
+      if (sh->dynamic_user_pids[i] == self) {
+        sh->dynamic_user_pids[i] = 0;
+        break;
+      }
+    }
+    unlock_shared(sid);
+  }
+  shmdt(sh);
+}
+
 static double simulated_minutes(const Config *cfg, long long elapsed_ns) {
   return cfg->minute_ns > 0 && elapsed_ns > 0
              ? (double)elapsed_ns / cfg->minute_ns
@@ -61,6 +76,9 @@ static int request_service(int sid, int mid, Shared *sh, int station, int dish,
 
 int main(int argc, char **argv) {
   int is_dynamic = (argc > 1 && atoi(argv[1]) == 1);
+  int group_size = argc > 2 ? atoi(argv[2]) : 1;
+  if (group_size < 1)
+    group_size = 1;
 
   int sid = semget(ftok(FTOK_PATH, FTOK_SEM), NUM_SEMAFORI, 0666);
   int mid = msgget(ftok(FTOK_PATH, FTOK_MSG), 0666);
@@ -85,9 +103,6 @@ int main(int argc, char **argv) {
   }
 
   int has_ticket = (rand_r(&seed) % 100) < 80 ? 1 : 0;
-  int max_grp =
-      sh->cfg.max_users_per_group > 0 ? sh->cfg.max_users_per_group : 1;
-  int group_size = 1 + (int)(rand_r(&seed) % max_grp);
 
   int first = rand_r(&seed) % sh->cfg.n_dishes[0];
   int second = rand_r(&seed) % sh->cfg.n_dishes[1];
@@ -121,12 +136,12 @@ int main(int argc, char **argv) {
 
   if (!simulation_is_active(sid, sh)) {
     record_unserved(sid, sh, group_size);
-    shmdt(sh);
+    finish_user(sid, sh, is_dynamic);
     return 0;
   }
   if (!got_first && !got_second) {
     record_unserved(sid, sh, group_size);
-    shmdt(sh);
+    finish_user(sid, sh, is_dynamic);
     return 0;
   }
 
@@ -138,7 +153,7 @@ int main(int argc, char **argv) {
   }
 
   int bits = (got_first ? 1 : 0) | (got_second ? 2 : 0);
-  Message pay = {.type = CASSA,
+  Message pay = {.type = has_ticket ? CASSA_TICKET : CASSA,
                  .user = getpid(),
                  .dish = bits,
                  .coffee = got_coffee,
@@ -149,7 +164,7 @@ int main(int argc, char **argv) {
   if (!sh->active) {
     unlock_shared(sid);
     record_unserved(sid, sh, group_size);
-    shmdt(sh);
+    finish_user(sid, sh, is_dynamic);
     return 0;
   }
   sh->queue[3]++;
@@ -163,15 +178,16 @@ int main(int argc, char **argv) {
     unlock_shared(sid);
     if (!active)
       record_unserved(sid, sh, group_size);
-    shmdt(sh);
+    finish_user(sid, sh, is_dynamic);
     return 0;
   }
+  sem_v(sid, SEM_CASHIER_QUEUE);
 
   Reply ack;
   if (msgrcv(mid, &ack, sizeof ack - sizeof(long), (long)getpid(), 0) < 0) {
     if (!simulation_is_active(sid, sh))
       record_unserved(sid, sh, group_size);
-    shmdt(sh);
+    finish_user(sid, sh, is_dynamic);
     return 0;
   }
 
@@ -205,6 +221,6 @@ int main(int argc, char **argv) {
     sem_v(sid, SEM_TABLES);
   }
 
-  shmdt(sh);
+  finish_user(sid, sh, is_dynamic);
   return 0;
 }
