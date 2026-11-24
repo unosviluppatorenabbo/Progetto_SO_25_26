@@ -781,9 +781,17 @@ int main(int argc, char **argv)
          average(shared->pauses, shared->total_workers)},
         {"revenue", shared->revenue},
         {"revenue_avg_per_day", shared->revenue / average_days}};
+    double metric_sum = 0.0;
+    for (size_t i = 0; i < sizeof metrics / sizeof metrics[0]; i++)
+      metric_sum += metrics[i].value;
+    CsvMetric mean_metric = {
+        "mean_all_values", metric_sum / (sizeof metrics / sizeof metrics[0])};
     if (csv_write_group("TOTAL", completed_days, termination, metrics,
                         sizeof metrics / sizeof metrics[0], 0) < 0)
       perror("writing output.csv totals");
+    else if (csv_write_group("TOTAL", completed_days, termination,
+                             &mean_metric, 1, 0) < 0)
+      perror("writing output.csv mean");
   }
   printf("Simulation wait averages (simulated minutes):\n all %.4f;\n first "
          "%.4f;\n "
