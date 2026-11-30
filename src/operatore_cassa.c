@@ -74,8 +74,11 @@ int main(void) {
     }
     long long dequeued_ns = monotonic_time_ns();
     lock_shared(sid);
-    if (sh->queue[CASSA - 1] > 0)
-      sh->queue[CASSA - 1]--;
+    int group_size = req.group_size > 0 ? req.group_size : 1;
+    if (sh->queue[CASSA - 1] >= group_size)
+      sh->queue[CASSA - 1] -= group_size;
+    else
+      sh->queue[CASSA - 1] = 0;
     unlock_shared(sid);
     if (!simulation_is_active(sid, sh))
       break;

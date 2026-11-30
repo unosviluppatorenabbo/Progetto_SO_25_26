@@ -31,28 +31,30 @@ static double simulated_minutes(const Config *cfg, long long elapsed_ns) {
 }
 
 static int request_service(int sid, int mid, Shared *sh, int station, int dish,
-                           int coffee) {
+                           int coffee, int group_size) {
   Message req = {.type = station,
                  .user = getpid(),
                  .station = station,
                  .dish = dish,
                  .coffee = coffee,
                  .has_ticket = 0,
-                 .group_size = 1};
+                 .group_size = group_size};
   int idx = station - 1;
   lock_shared(sid);
   if (!sh->active) {
     unlock_shared(sid);
     return 0;
   }
-  sh->queue[idx]++;
+  sh->queue[idx] += group_size;
   unlock_shared(sid);
 
   req.enqueued_ns = monotonic_time_ns();
   if (msgsnd(mid, &req, sizeof req - sizeof(long), 0) < 0) {
     lock_shared(sid);
-    if (sh->queue[idx] > 0)
-      sh->queue[idx]--;
+    if (sh->queue[idx] >= group_size)
+      sh->queue[idx] -= group_size;
+    else
+      sh->queue[idx] = 0;
     unlock_shared(sid);
     return 0;
   }
@@ -122,16 +124,16 @@ int main(int argc, char **argv) {
   unlock_shared(sid);
 
   if (simulation_is_active(sid, sh) && first_station == PRIMI) {
-    got_first = request_service(sid, mid, sh, PRIMI, first, 0);
+    got_first = request_service(sid, mid, sh, PRIMI, first, 0, group_size);
   }
   if (simulation_is_active(sid, sh) && first_station == SECONDI) {
-    got_second = request_service(sid, mid, sh, SECONDI, second, 0);
+    got_second = request_service(sid, mid, sh, SECONDI, second, 0, group_size);
   }
   if (simulation_is_active(sid, sh) && first_station == PRIMI) {
-    got_second = request_service(sid, mid, sh, SECONDI, second, 0);
+    got_second = request_service(sid, mid, sh, SECONDI, second, 0, group_size);
   }
   if (simulation_is_active(sid, sh) && first_station == SECONDI) {
-    got_first = request_service(sid, mid, sh, PRIMI, first, 0);
+    got_first = request_service(sid, mid, sh, PRIMI, first, 0, group_size);
   }
 
   if (!simulation_is_active(sid, sh)) {
@@ -146,10 +148,11 @@ int main(int argc, char **argv) {
   }
 
   if (simulation_is_active(sid, sh) && coffee) {
-    got_coffee = request_service(sid, mid, sh, COFFEE, coffee_type, 1);
+    got_coffee =
+        request_service(sid, mid, sh, COFFEE, coffee_type, 1, group_size);
   }
   if (simulation_is_active(sid, sh) && dessert) {
-    got_dessert = request_service(sid, mid, sh, COFFEE, 0, 2);
+    got_dessert = request_service(sid, mid, sh, COFFEE, 0, 2, group_size);
   }
 
   int bits = (got_first ? 1 : 0) | (got_second ? 2 : 0);
@@ -167,13 +170,15 @@ int main(int argc, char **argv) {
     finish_user(sid, sh, is_dynamic);
     return 0;
   }
-  sh->queue[3]++;
+  sh->queue[3] += group_size;
   unlock_shared(sid);
   pay.enqueued_ns = monotonic_time_ns();
   if (msgsnd(mid, &pay, sizeof pay - sizeof(long), 0) < 0) {
     lock_shared(sid);
-    if (sh->queue[3] > 0)
-      sh->queue[3]--;
+    if (sh->queue[3] >= group_size)
+      sh->queue[3] -= group_size;
+    else
+      sh->queue[3] = 0;
     int active = sh->active;
     unlock_shared(sid);
     if (!active)
