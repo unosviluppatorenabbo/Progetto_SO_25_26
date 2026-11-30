@@ -162,6 +162,17 @@ Per rimuovere gli eseguibili e il CSV generato:
 make clean
 ```
 
+### Esecuzione dei moduli esterni a runtime
+
+Mentre la simulazione è in corso, è possibile invocare da un secondo terminale i due eseguibili indipendenti per simulare eventi dinamici:
+
+```sh
+./bin/communication_disorder
+./bin/add_users 5
+```
+
+Il primo comando attiva immediatamente il blocco temporaneo dei pagamenti alla cassa per `STOP_DURATION` minuti simulati; il secondo avvia `5` nuovi processi utente (fino al limite tracciabile `MAX_DYNAMIC_USERS`) che entrano direttamente nel flusso della giornata corrente.
+
 ### Configurazione
 
 I parametri si scrivono come coppie `NOME=valore` in `config.txt` o in un profilo alternativo. Le unità di servizio e di prezzo sono indicate nel commento iniziale del file. I principali parametri sono:
@@ -185,7 +196,7 @@ Le pietanze e le opzioni di menu sono definite in `menu.txt`. Prima dell'esecuzi
 
 #### Controlli e formato del menu
 
-Il responsabile verifica che durata e numero di utenti siano positivi, che siano configurati almeno quattro operatori, che il numero complessivo di utenti e operatori rientri nel limite previsto e che durata logica, scala temporale, capacità delle stazioni e posti a tavola siano maggiori di zero. Il caricamento del menu richiede almeno due primi, due secondi, quattro bevande e un dolce. Se i controlli falliscono, il programma mostra un errore e non avvia i processi.
+Il responsabile verifica che durata e numero di utenti siano positivi, che siano configurati almeno quattro operatori, che il numero complessivo di utenti e operatori rientri nel limite massimo previsto (`512` processi figli) e che durata logica, scala temporale, capacità delle stazioni e posti a tavola siano maggiori di zero. Il caricamento del menu richiede almeno due primi, due secondi, quattro bevande e un dolce. Se i controlli falliscono, il programma mostra un errore e non avvia i processi.
 
 Ogni riga utile in `menu.txt` inizia con un codice: `0` per un primo, `1` per un secondo e contorno, `2` per una bevanda e `3` per un dolce. Per un secondo, pietanza e contorno sono separati da `|`. I nomi sono copiati in array di dimensione fissa: il numero di voci e la lunghezza dei nomi sono quindi limitati dalle costanti e dalle dimensioni definite in `common.h`.
 
@@ -194,3 +205,10 @@ Ogni riga utile in `menu.txt` inizia con un codice: `0` per un primo, `1` per un
 ### Ipotesi e limiti del modello
 
 La simulazione è un modello didattico: le scelte del menu, i ticket e i tempi sono casuali, mentre la scala temporale comprime il tempo reale. Ogni secondo e il relativo contorno sono trattati come un'unica scelta e un'unica porzione; non ci sono scorte indipendenti per i contorni. Il pagamento prevede prezzi per primo, secondo e caffè, ma non un prezzo autonomo per il dolce. Il numero massimo di processi tracciati e le dimensioni delle strutture sono limitati da costanti del programma.
+
+### Verifica e test effettuati
+
+Il sistema è stato validato verificando:
+- **Compilazione rigorosa**: assenza totale di warning con i flag `-Wall -Wextra -Werror -Wvla`.
+- **Pulizia delle risorse IPC**: controllo tramite il comando di sistema `ipcs` al termine di esecuzioni normali (`timeout`), per sovraccarico (`overload`) e in seguito a interruzione manuale (`SIGINT`), confermando la rimozione completa di memoria condivisa, semafori e code di messaggi.
+- **Scenari dinamici**: invocazione concorrente di `communication_disorder` e `add_users` durante giornate attive, verificando la corretta ripresa dei pagamenti e l'inclusione dei nuovi utenti nelle statistiche e nel file `output.csv`.
