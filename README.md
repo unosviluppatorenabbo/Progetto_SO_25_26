@@ -1,10 +1,5 @@
 # Progetto di Sistemi Operativi: simulazione di una mensa
 
-**Anno Accademico:** 2025/2026  
-**Componenti del gruppo:**
-- Riccardo Mercando — Matricola: `1123134`
-- Paolo Francesco Zonca — Matricola: `1155844`
-
 ## Relazione
 
 ### Obiettivo
